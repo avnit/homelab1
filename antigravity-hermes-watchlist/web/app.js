@@ -1,5 +1,6 @@
 /* Antigravity & Hermes — Watch Next
- * Zero-backend recommender. Catalog is loaded from ../data/catalog.json.
+ * Client-side recommender. Catalog is loaded from ../api/catalog (MySQL-backed
+ * Flask API) with a fallback to the static ../data/catalog.json.
  * Per-viewer watched/liked state lives in localStorage.
  */
 (() => {
@@ -31,7 +32,10 @@
   // ---------- data load ----------
   async function load() {
     try {
-      const res = await fetch("../data/catalog.json", { cache: "no-store" });
+      // Cloud Run / Flask: the catalog comes from MySQL via the API.
+      // Static hosting (python -m http.server, GitHub Pages): fall back to the JSON file.
+      let res = await fetch("../api/catalog", { cache: "no-store" }).catch(() => null);
+      if (!res || !res.ok) res = await fetch("../data/catalog.json", { cache: "no-store" });
       const data = await res.json();
       catalog = (data.items || []).map(normalize);
       meta = data;
