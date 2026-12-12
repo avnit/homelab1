@@ -37,6 +37,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
           OWNER: avnit
+          # Space-separated owner/name list of forks to skip.
+          # codemender-agent: upstream org enforces SAML SSO, so merge-upstream is not accessible to the PAT.
+          EXCLUDE: "avnit/codemender-agent"
           FORCE_FLAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.force) && '--force' || '' }}
         run: |
           set -uo pipefail
@@ -48,8 +51,20 @@ jobs:
           echo "▶ Discovering forks for @${OWNER} …"
           gh repo list "$OWNER" --fork --limit 300 \
             --json nameWithOwner,defaultBranchRef,isArchived \
-            --jq '.[] | select(.isArchived==false) | [.nameWithOwner, .defaultBranchRef.name] | @tsv' > forks.tsv
-          echo "  $(wc -l < forks.tsv) active forks"
+            --jq '.[] | select(.isArchived==false) | [.nameWithOwner, .defaultBranchRef.name] | @tsv' > forks.all.tsv
+
+          # Drop excluded repos (exact match on the owner/name field before the tab).
+          : > forks.tsv
+          while IFS=$'\t' read -r repo branch; do
+            skip=0
+            for ex in $EXCLUDE; do [ "$repo" = "$ex" ] && skip=1 && break; done
+            if [ "$skip" -eq 1 ]; then
+              echo "⏭  skipping (excluded): $repo"
+            else
+              printf '%s\t%s\n' "$repo" "$branch" >> forks.tsv
+            fi
+          done < forks.all.tsv
+          echo "  $(wc -l < forks.tsv) active forks (after exclusions)"
           echo
 
           ok=0; diverged=0; failed=0
