@@ -90,6 +90,22 @@
     .count{width:100%; margin:6px 0 0}
   }
   @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+  /* ---- docker-compose generator ---- */
+  .compose-btn{font-family:"JetBrains Mono",monospace; font-size:10px; padding:3px 8px; border-radius:5px; cursor:pointer;
+    border:1px solid var(--line); background:#121a2b; color:var(--ink2); white-space:nowrap}
+  .compose-btn:hover{border-color:#2b4a66; color:#7fc4ff}
+  .cmodal{position:fixed; inset:0; background:rgba(5,9,18,.72); display:none; align-items:center; justify-content:center; z-index:50; padding:18px}
+  .cmodal.open{display:flex}
+  .cmodal-box{background:var(--card,#0d1424); border:1px solid var(--line); border-radius:12px; max-width:760px; width:100%; max-height:86vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.5)}
+  .cmodal-head{display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line)}
+  .cmodal-head h3{margin:0; font-size:14px; flex:1; font-family:"JetBrains Mono",monospace; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .cmodal-head .x{cursor:pointer; border:1px solid var(--line); background:transparent; color:var(--ink2); border-radius:6px; padding:4px 9px; font-size:13px; line-height:1}
+  .cmodal pre{margin:0; overflow:auto; padding:16px; font-family:"JetBrains Mono",monospace; font-size:12px; line-height:1.5; color:var(--ink2); white-space:pre}
+  .cmodal-foot{display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); flex-wrap:wrap; align-items:center}
+  .cmodal-foot .note{flex:1 1 180px; color:var(--mute); font-size:11px}
+  .cmodal-foot button{font-family:"JetBrains Mono",monospace; font-size:11px; padding:6px 12px; border-radius:6px; cursor:pointer; border:1px solid var(--line); background:#121a2b; color:var(--ink2)}
+  .cmodal-foot button:hover{border-color:#2b4a66; color:#7fc4ff}
 </style>
 </head>
 <body>
@@ -133,6 +149,7 @@
       <th class="opt">Category</th>
       <th class="opt">License</th>
       <th>Docker</th>
+      <th>Compose</th>
       <th style="text-align:right">Stars</th>
       <th class="opt">Description</th>
     </tr></thead>
@@ -140,6 +157,22 @@
   </table>
   <div class="empty" id="empty" hidden>No services match those filters.</div>
 </main>
+
+<div class="cmodal" id="cmodal" role="dialog" aria-modal="true" aria-labelledby="cmodal-title">
+  <div class="cmodal-box">
+    <div class="cmodal-head">
+      <h3 id="cmodal-title">docker-compose</h3>
+      <button type="button" class="x" id="cmodal-x" aria-label="Close">✕</button>
+    </div>
+    <pre id="cmodal-pre"></pre>
+    <div class="cmodal-foot">
+      <span class="note">Starter template — verify the image, ports &amp; volumes on the project page before running.</span>
+      <button type="button" id="cmodal-open">Project ↗</button>
+      <button type="button" id="cmodal-dl">Download .yml</button>
+      <button type="button" id="cmodal-copy">Copy</button>
+    </div>
+  </div>
+</div>
 
 <footer><div class="wrap">
   Data: <code>awesome-selfhosted/awesome-selfhosted-data</code> · generated for your homelab.
@@ -151,7 +184,7 @@ const DATA = [{"name":"n8n","desc":"Free node based Workflow Automation Tool. Ea
 const YOU_RUN = new Set(["pi-hole","n8n","jellyfin","sonarr","radarr","ollama"]);
 const RECOMMEND = new Set(["vaultwarden","paperless-ngx","stirling-pdf","immich","firefly iii","actual","freshrss","karakeep","linkding","gitea","forgejo","nginx proxy manager","homarr","it-tools by sharevb"]);
 
-DATA.forEach(d=>{const k=d.name.toLowerCase(); d._run=YOU_RUN.has(k); d._rec=RECOMMEND.has(k);});
+DATA.forEach((d,i)=>{const k=d.name.toLowerCase(); d._run=YOU_RUN.has(k); d._rec=RECOMMEND.has(k); d._i=i;});
 
 const $=s=>document.querySelector(s);
 const rowsEl=$('#rows'), emptyEl=$('#empty'), countEl=$('#count');
@@ -199,6 +232,7 @@ function render(){
       `<td class="c-cat opt">${esc(d.tags[0]||'')}</td>`+
       `<td class="c-lic opt">${esc((d.lic[0]||'—'))}</td>`+
       `<td>${d.docker?'<span class="badge dk">docker</span>':'<span class="badge">—</span>'}</td>`+
+      `<td><button type="button" class="compose-btn" data-i="${d._i}" aria-label="docker-compose for ${esc(d.name)}">compose</button></td>`+
       `<td class="c-star">${d.stars?('★'+star(d.stars)):''}</td>`+
       `<td class="c-desc opt">${esc(d.desc)}</td>`;
     frag.appendChild(tr);
@@ -216,6 +250,51 @@ document.querySelectorAll('.tg').forEach(el=>{
   el.addEventListener('click',toggle);
   el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault(); toggle();}});
 });
+
+/* ---- docker-compose generator ---- */
+function slug(s){return (s||'app').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'app';}
+function ghOwnerRepo(src){const m=/github\.com\/([^/]+)\/([^/#?]+)/i.exec(src||''); return m?{owner:m[1],repo:m[2].replace(/\.git$/,'')}:null;}
+function composeFor(d){
+  const name=slug(d.name), gh=ghOwnerRepo(d.src), proj=d.url||d.src||'';
+  const L=[];
+  L.push(`# ${d.name} — starter docker-compose`);
+  if(proj) L.push(`# project: ${proj}`);
+  if(gh)   L.push(`# source:  https://github.com/${gh.owner}/${gh.repo}`);
+  if(!d.docker) L.push('# NOTE: the catalog does not list Docker for this app — an official image may not exist.');
+  L.push('# WARNING: replace image, ports and volumes with the project’s real values before running.');
+  L.push('services:');
+  L.push(`  ${name}:`);
+  if(gh){
+    L.push(`    image: ghcr.io/${gh.owner.toLowerCase()}/${gh.repo.toLowerCase()}:latest   # verify tag/registry`);
+    L.push(`    # image: ${gh.owner.toLowerCase()}/${gh.repo.toLowerCase()}:latest          # Docker Hub alternative`);
+  } else {
+    L.push(`    image: ${name}:latest   # set the real image (see project page)`);
+  }
+  L.push(`    container_name: ${name}`);
+  L.push('    restart: unless-stopped');
+  L.push('    ports:');
+  L.push('      - "8080:8080"           # host:container — set the real port');
+  L.push('    volumes:');
+  L.push(`      - ./${name}/data:/data  # set the real data path(s)`);
+  L.push('    environment:');
+  L.push('      - TZ=America/Los_Angeles');
+  L.push('      # - PUID=1000');
+  L.push('      # - PGID=1000');
+  L.push('');
+  return L.join('\n');
+}
+
+const cmodal=$('#cmodal'), cpre=$('#cmodal-pre'); let cCur=null;
+function openCompose(d){ cCur=d; $('#cmodal-title').textContent='docker-compose · '+d.name; cpre.textContent=composeFor(d); cmodal.classList.add('open'); $('#cmodal-copy').focus(); }
+function closeCompose(){ cmodal.classList.remove('open'); cCur=null; }
+rowsEl.addEventListener('click',e=>{const b=e.target.closest('.compose-btn'); if(!b) return; const d=DATA[+b.dataset.i]; if(d) openCompose(d);});
+$('#cmodal-x').addEventListener('click',closeCompose);
+cmodal.addEventListener('click',e=>{if(e.target===cmodal) closeCompose();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&cmodal.classList.contains('open')) closeCompose();});
+$('#cmodal-copy').addEventListener('click',async()=>{const b=$('#cmodal-copy'),o=b.textContent; try{await navigator.clipboard.writeText(cpre.textContent); b.textContent='Copied ✓';}catch(_){ const r=document.createRange(); r.selectNode(cpre); const s=getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent='Selected — ⌘/Ctrl+C'; } setTimeout(()=>b.textContent=o,1400);});
+$('#cmodal-dl').addEventListener('click',()=>{const blob=new Blob([cpre.textContent],{type:'text/yaml'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=(cCur?slug(cCur.name):'service')+'.compose.yml'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);});
+$('#cmodal-open').addEventListener('click',()=>{if(cCur){const u=cCur.url||cCur.src; if(u) window.open(u,'_blank','noopener');}});
+
 render();
 </script>
 </body>
